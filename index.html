@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>Taxi WebApp</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --muted: #94a3b8;
+      --text: #f8fafc;
+      --accent: #22c55e;
+      --accent-2: #3b82f6;
+      --danger: #ef4444;
+      --border: rgba(148, 163, 184, 0.16);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, Arial, sans-serif;
+      background: linear-gradient(180deg, #020617 0%, #0f172a 100%);
+      color: var(--text);
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    .hero, .card {
+      background: rgba(17, 24, 39, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 16px;
+      margin-bottom: 16px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+    }
+    .hero h1, .card h2 { margin: 0 0 10px; }
+    .muted { color: var(--muted); }
+    .row { display: grid; gap: 12px; }
+    .row.cols-2 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    button, .btn {
+      border: none;
+      border-radius: 14px;
+      padding: 12px 16px;
+      cursor: pointer;
+      color: white;
+      background: var(--accent-2);
+      font-weight: 700;
+    }
+    button.secondary { background: #334155; }
+    button.success { background: var(--accent); }
+    button.danger { background: var(--danger); }
+    input, textarea {
+      width: 100%;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0b1120;
+      color: white;
+    }
+    #map {
+      height: 360px;
+      border-radius: 16px;
+      overflow: hidden;
+      margin-top: 12px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(59,130,246,0.18);
+      color: #bfdbfe;
+      font-size: 13px;
+      margin-right: 8px;
+      margin-bottom: 8px;
+    }
+    .trip, .driver-card {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      margin-top: 12px;
+      background: rgba(15, 23, 42, 0.9);
+    }
+    .hidden { display: none; }
+    img.preview {
+      max-width: 180px;
+      margin-top: 8px;
+      border-radius: 12px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <section class="hero">
+    <h1>Taxi WebApp</h1>
+    <div id="profile" class="muted">Загрузка профиля...</div>
+    <div class="actions">
+      <button id="showOrderBtn">🚕 Заказать такси</button>
+      <button id="showTripsBtn" class="secondary">📜 Мои поездки</button>
+      <button id="showDriverBtn" class="secondary hidden">🚖 Кабинет таксиста</button>
+      <button id="showAdminBtn" class="secondary hidden">👑 Админ</button>
+    </div>
+  </section>
+
+  <section id="orderSection" class="card">
+    <h2>Заказать такси</h2>
+    <p class="muted">Выберите на карте точку A, затем точку B. После этого система посчитает стоимость с учётом расстояния до ближайшего водителя.</p>
+    <div class="row cols-2">
+      <div>
+        <label>Откуда</label>
+        <input id="pickupAddress" placeholder="Например: Мой дом" />
+      </div>
+      <div>
+        <label>Куда</label>
+        <input id="dropoffAddress" placeholder="Например: Центр города" />
+      </div>
+    </div>
+    <div id="map"></div>
+    <div class="actions">
+      <button id="useMyLocationBtn" class="secondary">📍 Моя геолокация</button>
+      <button id="calculateBtn">💰 Рассчитать сумму</button>
+      <button id="createTripBtn" class="success">✅ Подтвердить заказ</button>
+    </div>
+    <div id="pricingResult" class="trip"></div>
+  </section>
+
+  <section id="tripsSection" class="card hidden">
+    <h2>Мои поездки</h2>
+    <div id="tripsList" class="muted">Поездок пока нет.</div>
+  </section>
+
+  <section id="driverSection" class="card hidden">
+    <h2>Кабинет таксиста</h2>
+    <p class="muted">Разрешите геолокацию, чтобы получать ближайшие заказы. Здесь же можно заполнить данные автомобиля.</p>
+    <div class="actions">
+      <button id="startTrackingBtn" class="success">🛰 Включить отслеживание</button>
+      <button id="loadOrdersBtn" class="secondary">🔄 Обновить заказы</button>
+    </div>
+    <div class="row cols-2" style="margin-top: 12px;">
+      <div>
+        <label>Номер машины</label>
+        <input id="carNumber" placeholder="01 A 123 BC" />
+      </div>
+      <div>
+        <label>Название машины</label>
+        <input id="carName" placeholder="Chevrolet Cobalt" />
+      </div>
+    </div>
+    <div class="row cols-2" style="margin-top: 12px;">
+      <div>
+        <label>Цвет машины</label>
+        <input id="carColor" placeholder="Белый" />
+      </div>
+      <div>
+        <label>Фото машины</label>
+        <input id="carPhoto" type="file" accept="image/*" />
+      </div>
+    </div>
+    <div class="actions">
+      <button id="saveDriverBtn">💾 Сохранить данные машины</button>
+    </div>
+    <img id="carPhotoPreview" class="preview hidden" alt="Фото машины" />
+    <div id="driverOrders" class="muted" style="margin-top: 12px;">Открытые заказы появятся здесь.</div>
+  </section>
+
+  <section id="adminSection" class="card hidden">
+    <h2>Панель администратора</h2>
+    <p class="muted">Главный админ сейчас: <b>8598163827</b>. Добавление таксистов выполняется командой <code>/add_driver TELEGRAM_ID</code> в боте.</p>
+    <div id="adminInfo"></div>
+  </section>
+</div>
+
+<script>
+  const tg = window.Telegram.WebApp;
+  tg.ready();
+  tg.expand();
+
+  const state = {
+    userId: tg.initDataUnsafe?.user?.id || Number(new URLSearchParams(window.location.search).get('user_id')) || 0,
+    role: 'user',
+    profile: null,
+    driver: null,
+    trips: [],
+    pickup: null,
+    dropoff: null,
+    pickupMarker: null,
+    dropoffMarker: null,
+    trackingWatchId: null,
+    lastPricing: null,
+  };
+
+  const profileBox = document.getElementById('profile');
+  const orderSection = document.getElementById('orderSection');
+  const tripsSection = document.getElementById('tripsSection');
+  const driverSection = document.getElementById('driverSection');
+  const adminSection = document.getElementById('adminSection');
+  const pricingResult = document.getElementById('pricingResult');
+  const tripsList = document.getElementById('tripsList');
+  const driverOrders = document.getElementById('driverOrders');
+
+  const map = L.map('map').setView([41.3111, 69.2797], 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  map.on('click', (event) => {
+    const point = [event.latlng.lat, event.latlng.lng];
+    if (!state.pickup) {
+      state.pickup = point;
+      if (state.pickupMarker) map.removeLayer(state.pickupMarker);
+      state.pickupMarker = L.marker(point).addTo(map).bindPopup('Точка A').openPopup();
+      showMessage('Точка A выбрана. Теперь выберите точку B.');
+      return;
+    }
+    state.dropoff = point;
+    if (state.dropoffMarker) map.removeLayer(state.dropoffMarker);
+    state.dropoffMarker = L.marker(point).addTo(map).bindPopup('Точка B').openPopup();
+    showMessage('Точка B выбрана. Теперь можно посчитать стоимость.');
+  });
+
+  function showMessage(text, isError = false) {
+    pricingResult.innerHTML = `<div class="${isError ? 'muted' : ''}">${text}</div>`;
+  }
+
+  function formatTrip(trip) {
+    return `
+      <div class="trip">
+        <div><b>Статус:</b> ${trip.status}</div>
+        <div><b>Маршрут:</b> ${trip.pickup_address || 'Точка A'} → ${trip.dropoff_address || 'Точка B'}</div>
+        <div><b>Сумма:</b> ${trip.total_fee} сум</div>
+        <div><b>Дистанция маршрута:</b> ${trip.route_km} км</div>
+        <div><b>Водитель:</b> ${trip.driver_name || 'ещё не назначен'}</div>
+        <div><b>Авто:</b> ${trip.car_name || '-'} ${trip.car_number || ''}</div>
+        <div class="muted"><b>Создан:</b> ${trip.created_at}</div>
+      </div>
+    `;
+  }
+
+  function renderTrips() {
+    if (!state.trips.length) {
+      tripsList.innerHTML = '<div class="muted">Поездок пока нет.</div>';
+      return;
+    }
+    tripsList.innerHTML = state.trips.map(formatTrip).join('');
+  }
+
+  function switchSection(section) {
+    [orderSection, tripsSection, driverSection, adminSection].forEach(el => el.classList.add('hidden'));
+    section.classList.remove('hidden');
+  }
+
+  async function api(url, options = {}) {
+    const response = await fetch(url, {
+      headers: options.body instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
+      ...options,
+    });
+    const data = await response.json();
+    if (!response.ok || data.ok === false) {
+      throw new Error(data.error || 'Ошибка API');
+    }
+    return data;
+  }
+
+  async function bootstrap() {
+    const data = await api(`/api/bootstrap?user_id=${state.userId}`);
+    state.role = data.role;
+    state.profile = data.profile;
+    state.driver = data.driver;
+    state.trips = data.trips || [];
+
+    profileBox.innerHTML = `
+      <div class="pill">ID: ${state.userId || 'не определён'}</div>
+      <div class="pill">Роль: ${state.role}</div>
+      <div class="pill">Имя: ${state.profile?.full_name || tg.initDataUnsafe?.user?.first_name || 'Неизвестно'}</div>
+      <div class="pill">Телефон: ${state.profile?.phone || state.driver?.phone || 'не указан'}</div>
+    `;
+
+    if (state.role === 'driver') {
+      document.getElementById('showDriverBtn').classList.remove('hidden');
+      document.getElementById('carNumber').value = state.driver?.car_number || '';
+      document.getElementById('carName').value = state.driver?.car_name || '';
+      document.getElementById('carColor').value = state.driver?.car_color || '';
+      if (state.driver?.car_photo_path) {
+        const preview = document.getElementById('carPhotoPreview');
+        preview.src = state.driver.car_photo_path;
+        preview.classList.remove('hidden');
+      }
+    }
+
+    if (state.role === 'admin') {
+      document.getElementById('showAdminBtn').classList.remove('hidden');
+      document.getElementById('adminInfo').innerHTML = '<div class="trip">Админ может добавлять таксистов через команду бота и контролировать систему из этой панели.</div>';
+    }
+
+    renderTrips();
+  }
+
+  async function calculateTrip() {
+    if (!state.pickup || !state.dropoff) {
+      showMessage('Сначала выберите точку A и точку B на карте.', true);
+      return;
+    }
+    const data = await api('/api/trips/calculate', {
+      method: 'POST',
+      body: JSON.stringify({
+        pickup_lat: state.pickup[0],
+        pickup_lon: state.pickup[1],
+        dropoff_lat: state.dropoff[0],
+        dropoff_lon: state.dropoff[1],
+      })
+    });
+    state.lastPricing = data;
+    pricingResult.innerHTML = `
+      <div><b>Длина маршрута:</b> ${data.route_km} км</div>
+      <div><b>Подача машины:</b> ${data.pickup_fee} сум</div>
+      <div><b>Стоимость поездки:</b> ${data.route_fee} сум</div>
+      <div><b>Общая сумма:</b> ${data.total_fee} сум</div>
+      <div><b>Ближайший водитель:</b> ${data.nearest_driver ? data.nearest_driver.full_name : 'не найден'}</div>
+      <div><b>Расстояние до клиента:</b> ${data.driver_distance_km ?? '-'} км</div>
+      <div class="muted">${data.message}</div>
+    `;
+  }
+
+  async function createTrip() {
+    if (!state.pickup || !state.dropoff) {
+      showMessage('Сначала выберите точки на карте.', true);
+      return;
+    }
+    const data = await api('/api/trips/create', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: state.userId,
+        pickup_lat: state.pickup[0],
+        pickup_lon: state.pickup[1],
+        dropoff_lat: state.dropoff[0],
+        dropoff_lon: state.dropoff[1],
+        pickup_address: document.getElementById('pickupAddress').value,
+        dropoff_address: document.getElementById('dropoffAddress').value,
+      })
+    });
+    tg.HapticFeedback?.notificationOccurred('success');
+    showMessage(`Заказ #${data.trip_id} создан. Предварительная сумма: ${data.total_fee} сум.`);
+    await bootstrap();
+    switchSection(tripsSection);
+  }
+
+  function startTracking() {
+    if (!navigator.geolocation) {
+      driverOrders.innerHTML = '<div class="trip">Геолокация не поддерживается на этом устройстве.</div>';
+      return;
+    }
+    if (state.trackingWatchId) navigator.geolocation.clearWatch(state.trackingWatchId);
+    state.trackingWatchId = navigator.geolocation.watchPosition(async (position) => {
+      await api('/api/driver/location', {
+        method: 'POST',
+        body: JSON.stringify({
+          driver_id: state.userId,
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          is_online: true,
+        })
+      });
+      driverOrders.innerHTML = `<div class="trip">Локация обновлена: ${position.coords.latitude.toFixed(5)}, ${position.coords.longitude.toFixed(5)}</div>`;
+    }, (error) => {
+      driverOrders.innerHTML = `<div class="trip">Не удалось получить геолокацию: ${error.message}</div>`;
+    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
+  }
+
+  async function saveDriverProfile() {
+    const formData = new FormData();
+    formData.append('driver_id', state.userId);
+    formData.append('car_number', document.getElementById('carNumber').value);
+    formData.append('car_name', document.getElementById('carName').value);
+    formData.append('car_color', document.getElementById('carColor').value);
+    const fileInput = document.getElementById('carPhoto');
+    if (fileInput.files[0]) {
+      formData.append('car_photo', fileInput.files[0]);
+    }
+    await api('/api/driver/profile', { method: 'POST', body: formData });
+    driverOrders.innerHTML = '<div class="trip">Данные машины сохранены.</div>';
+    await bootstrap();
+  }
+
+  async function loadDriverOrders() {
+    const data = await api('/api/trips/open');
+    if (!data.trips.length) {
+      driverOrders.innerHTML = '<div class="trip">Открытых заказов пока нет.</div>';
+      return;
+    }
+    driverOrders.innerHTML = data.trips.map(trip => `
+      <div class="driver-card">
+        <div><b>Клиент:</b> ${trip.user_name}</div>
+        <div><b>Телефон:</b> ${trip.user_phone || 'не указан'}</div>
+        <div><b>Маршрут:</b> ${trip.pickup_address || 'Точка A'} → ${trip.dropoff_address || 'Точка B'}</div>
+        <div><b>Сумма:</b> ${trip.total_fee} сум</div>
+        <div><b>До клиента:</b> ${trip.driver_distance_km ?? '-'} км</div>
+        <div class="actions">
+          <button class="success" onclick="acceptTrip(${trip.id})">Принять заказ</button>
+          <button class="secondary" onclick="buildRoute(${trip.pickup_lat}, ${trip.pickup_lon}, ${trip.dropoff_lat}, ${trip.dropoff_lon})">Показать маршрут</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function acceptTrip(tripId) {
+    await api(`/api/trips/${tripId}/accept`, {
+      method: 'POST',
+      body: JSON.stringify({ driver_id: state.userId })
+    });
+    tg.HapticFeedback?.notificationOccurred('success');
+    await loadDriverOrders();
+    await bootstrap();
+  }
+
+  window.acceptTrip = acceptTrip;
+  window.buildRoute = function buildRoute(pickupLat, pickupLon, dropoffLat, dropoffLon) {
+    const points = [[pickupLat, pickupLon], [dropoffLat, dropoffLon]];
+    map.fitBounds(points, { padding: [40, 40] });
+    L.polyline(points, { color: '#22c55e' }).addTo(map);
+    switchSection(orderSection);
+    showMessage('Маршрут показан на карте.');
+  };
+
+  document.getElementById('showOrderBtn').addEventListener('click', () => switchSection(orderSection));
+  document.getElementById('showTripsBtn').addEventListener('click', () => switchSection(tripsSection));
+  document.getElementById('showDriverBtn').addEventListener('click', () => switchSection(driverSection));
+  document.getElementById('showAdminBtn').addEventListener('click', () => switchSection(adminSection));
+  document.getElementById('calculateBtn').addEventListener('click', calculateTrip);
+  document.getElementById('createTripBtn').addEventListener('click', createTrip);
+  document.getElementById('startTrackingBtn').addEventListener('click', startTracking);
+  document.getElementById('saveDriverBtn').addEventListener('click', saveDriverProfile);
+  document.getElementById('loadOrdersBtn').addEventListener('click', loadDriverOrders);
+  document.getElementById('useMyLocationBtn').addEventListener('click', () => {
+    navigator.geolocation.getCurrentPosition((position) => {
+      state.pickup = [position.coords.latitude, position.coords.longitude];
+      if (state.pickupMarker) map.removeLayer(state.pickupMarker);
+      state.pickupMarker = L.marker(state.pickup).addTo(map).bindPopup('Точка A').openPopup();
+      map.setView(state.pickup, 15);
+      showMessage('Ваше текущее местоположение установлено как точка A.');
+    }, (error) => {
+      showMessage(`Ошибка геолокации: ${error.message}`, true);
+    });
+  });
+
+  bootstrap().catch((error) => {
+    profileBox.textContent = `Ошибка загрузки: ${error.message}`;
+  });
+</script>
+</body>
+</html>
